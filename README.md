@@ -1,47 +1,66 @@
-# NovaCart Voice Copilot
-### Low-Latency Bilingual AI Voice Assistant for E-Commerce & Subscription Operations
-> مساعد ذكي ناطق ومسموع لخدمة عملاء ودعم عمليات التجارة الإلكترونية والاشتراكات باللغتين العربية والإنجليزية.
+# NovaCart Voice RAG Copilot
+
+**A simple, bilingual (Egyptian Arabic & English) Voice-In / Voice-Out RAG assistant grounded in company knowledge—designed to be clean, maintainable by a Junior AI Engineer, and ready to integrate with any application.**
+
+> **Live Streamlit Demo:** [NovaCart Voice Copilot](https://voice-rag-copilot-d7.streamlit.app)
 
 ---
 
-## Live Cloud Demo | التجربة الحية على السحابة
+## 1. The Why (Business Problem)
 
-You can try the live interactive Voice Copilot immediately on Streamlit Community Cloud:
-
-**[Launch NovaCart Voice Copilot Live Demo](https://voice-rag-copilot-d7.streamlit.app)**
-
-> جرب المساعد الصوتي مباشرة أونلاين عبر الرابط أعلاه: تحدث عبر المايكروفون واستمع للرد الصوتي الفوري!
+Enable **NovaCart** customers and operations staff to ask questions naturally by voice—in Egyptian Arabic, English, or mixed dialect—and receive accurate, spoken answers strictly grounded in official company policies and reports, instead of manual document search or rigid phone menus.
 
 ---
 
-## What is NovaCart Voice Copilot? | ما هو المساعد الصوتي؟
+## 2. High-Level Architecture
 
-**NovaCart Voice Copilot** is a next-generation voice AI designed specifically for e-commerce stores and subscription businesses. Instead of frustrating automated telephone menus or robotic text chatbots, customers and operations agents can **speak naturally** using their microphone, and receive an **instant, spoken answer** in human-like voice within **2.5 seconds**.
-
-تم تصميم **NovaCart Voice Copilot** ليكون المساعد الصوتي الأسرع والأدق لشركات التجارة الإلكترونية والاشتراكات. بدلاً من روبوتات المحادثة المعقدة أو قوائم الهاتف الآلية، يستطيع العميل أو موظف الدعم **التحدث بالصوت مباشرة**، ليحصل على **إجابة صوتية منطوقة وفورية** خلال ثوانٍ معدودة.
-
----
-
-## Key Customer Benefits | أهم المميزات للمستخدم والشركات
-
-| Feature | What It Means for You | الفائدة للعميل والشركة |
-| :--- | :--- | :--- |
-| **Instant Voice Answers** | Answers back in 2–3 seconds end-to-end. | استجابة فائقة السرعة بدون أي انتظار. |
-| **100% Truth-Grounded (Zero Hallucination)** | Answers strictly from your official store policies, plans, and reports. Never invents fake information. | إجابات دقيقة 100% مستخرجة من سياسات الشركة وتقاريرها بدون أي تأليف أو تخمين. |
-| **Speaks Egyptian Arabic & English** | Naturally understands and speaks Arabic, English, and mixed business dialect ("Code-Switching" e.g., *Upgrade*, *Refund*, *Pro Plan*). | يتحدث ويفهم العربية المصرية والإنجليزية والمصطلحات المدمجة بسلاسة طبيعية. |
-| **Lightweight Cloud-Powered** | No heavy graphics cards (GPUs) needed. Runs anywhere from Streamlit Cloud to a compact Docker container. | يعمل بالكامل عبر السحابة بدون الحاجة لأجهزة باهظة الثمن أو تحميل موديلات ضخمة. |
-| **Enterprise Privacy** | Audio is transcribed in real-time memory and never permanently stored without permission. | خصوصية وأمان عالي: معالجة الصوت تتم في الذاكرة دون تخزين تسريبات للمحادثات. |
-
----
-
-## System Architecture | كيف يعمل النظام تقنياً؟
+The system exposes **two entrypoints** (an interactive Streamlit app and an API-only FastAPI service) over a **single shared pipeline** (`src/pipeline.py`):
 
 ```mermaid
-flowchart TD
-    A["User Voice Input<br/>صوت المستخدم"] --> B["Gemini Audio STT<br/>تحويل الصوت لنص بدقة عالية"]
-    B --> C["Semantic Search (ChromaDB)<br/>بحث دلالي في سياسات المتجر"]
-    D["Store Policies & Catalog<br/>مستندات NovaCart"] --> C
-    C --> E["Gemini LLM Formulator<br/>توليد إجابة شفوية صارمة بدون هلوسة"]
-    E --> F["Microsoft Neural TTS<br/>توليد صوت بشري طبيعي"]
-    F --> G["Audio Playback & Live Waveform<br/>تشغيل الرد الصوتي وعرض الموجة"]
+flowchart LR
+    Client["Client App (Web / Mobile / Bot)"] -->|"Audio Upload (POST /ask-voice)"| API["FastAPI REST API (src/api/main.py)"]
+    UI["Streamlit App (ui/app.py)"] -->|"Mic Input"| Pipe["VoiceRAGPipeline (src/pipeline.py)"]
+    API --> Pipe
+
+    Pipe -->|"1. Transcribe"| STT["Gemini Audio STT (src/voice/stt.py)"]
+    STT -->|"2. Retrieve Top-K"| DB["ChromaDB Vector Store (vector_store/)"]
+    Docs["Company Markdown Docs (data/raw/*.md)"] -->|"Chunk & Embed"| DB
+    DB -->|"3. Grounded Spoken Answer"| LLM["Gemini RAG Generator (src/rag/generator.py)"]
+    LLM -->|"4. Synthesize MP3"| TTS["Edge-TTS (src/voice/tts.py)"]
 ```
+
+### Core Components
+- **Ingestion (`src/rag/ingest.py`):** Splits company Markdown documents (`data/raw/*.md`) by section headers (`max_chunk_chars=1200`), embeds them via `gemini-embedding-001`, and persists them locally in **ChromaDB** (`vector_store/`).
+- **Speech-to-Text (`src/voice/stt.py`):** Sends uploaded audio (`WAV`, `MP3`, `WebM`, `OGG`, `M4A`) directly to **Gemini Multimodal Audio** for verbatim bilingual and code-switching transcription.
+- **RAG Core (`src/rag/retriever.py`, `src/rag/generator.py`, `src/rag/prompts.py`):** Retrieves top-`k` chunks (`top_k=3`, cosine similarity) and generates a concise (2–4 sentences), strictly grounded, markdown-free answer ready for speech.
+- **Text-to-Speech (`src/voice/tts.py`):** Automatically detects Arabic vs. English and synthesizes MP3 audio in memory using **Microsoft Edge-TTS** (`ar-EG-SalmaNeural` / `en-US-JennyNeural`).
+
+---
+
+## 3. Architecture Decisions & Trade-offs
+
+| Decision | Why We Chose It | Trade-off |
+| :--- | :--- | :--- |
+| **Gemini Multimodal Audio for STT** instead of local Whisper | Zero GPU or local model weights required; handles Egyptian Arabic + English code-switching (*Pro Plan, Refund*) natively. | Adds external API network latency, per-request cost, and full dependency on Gemini availability. |
+| **Microsoft `edge-tts`** instead of paid Neural TTS (e.g., ElevenLabs) or local TTS | Free, lightweight, and provides natural Egyptian Arabic and English neural voices with no GPU needed. | Relies on an unofficial public endpoint without an enterprise SLA and adds a network round-trip per response. |
+| **Turn-based Audio Upload (`POST /ask-voice` + Base64 MP3)** instead of WebSockets streaming | Much simpler codebase for a Junior AI Engineer and straightforward for any web, mobile, or bot client to integrate via HTTP `multipart/form-data`. | Higher perceived latency (waits for STT → RAG → TTS to finish before playback) and does not support barge-in/interruption. |
+| **Local Persistent ChromaDB + Header Chunking** instead of managed Vector DB + Hybrid Search | Zero external infrastructure setup (`vector_store/` auto-populates if empty) while preserving document/section context. | Single-node storage (not horizontally scalable as-is) and dense-only retrieval (can be weaker than hybrid BM25 + vector search on exact SKUs or numbers). |
+| **Stateless Single-Turn Pipeline** with strict spoken prompting | Prevents policy/pricing hallucinations and keeps responses short and predictable without conversation-state bugs. | No multi-turn conversation memory for follow-up questions (e.g., *"What about the Basic plan?"*). |
+
+---
+
+## 4. Impact & Limitations
+
+### Impact
+- **Clean, Junior-Friendly Codebase:** Simplified to a focused structure with both a standalone **Streamlit UI** (`ui/app.py`) and an integration-ready **FastAPI service** (`GET /`, `GET /health`, `POST /ask-voice`), verified with **9/9 passing tests** in `pytest`.
+- **Grounded Accuracy (from a prior 18-query text-mode benchmark):**
+  - **100%** source retrieval hit rate & **100%** spoken-style compliance (zero markdown symbols).
+  - **97.22%** faithfulness and **87.22%** overall correctness (**95.83%** English vs. **70.0%** Arabic/mixed).
+
+### Limitations
+1. **End-to-End Latency:** The prior 18-query text-to-audio benchmark measured **12.6 s mean latency** (**25.7 s P95**), making this suitable for turn-based voice assistance rather than real-time phone-call latency.
+2. **Arabic / Code-Switching Accuracy Gap:** Mixed Arabic/English queries scored lower (`70.0%`) than English queries (`95.83%`) in the prior benchmark and need further prompt/retrieval tuning.
+3. **Static Knowledge & No Auth:** Reads only static Markdown files in `data/raw/` (no live database/order actions), and the FastAPI endpoints currently have no authentication or rate limiting—add both before public production exposure.
+4. **External Service Dependency:** Requires active internet access and availability of both Google Gemini API and `edge-tts`.
+
+---
