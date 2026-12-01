@@ -24,9 +24,7 @@ class Settings(BaseSettings):
     project_root: Path = Field(default=PROJECT_ROOT)
     data_dir: Path = Field(default=PROJECT_ROOT / "data")
     raw_data_dir: Path = Field(default=PROJECT_ROOT / "data" / "raw")
-    eval_data_dir: Path = Field(default=PROJECT_ROOT / "data" / "eval")
     vector_store_dir: Path = Field(default=PROJECT_ROOT / "vector_store")
-    reports_dir: Path = Field(default=PROJECT_ROOT / "evaluation" / "reports")
 
     # API Keys
     gemini_api_key: Optional[str] = Field(default=None, alias="GEMINI_API_KEY")
@@ -53,9 +51,7 @@ class Settings(BaseSettings):
         for path in [
             self.data_dir,
             self.raw_data_dir,
-            self.eval_data_dir,
             self.vector_store_dir,
-            self.reports_dir,
         ]:
             path.mkdir(parents=True, exist_ok=True)
 
