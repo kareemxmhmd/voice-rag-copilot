@@ -11,6 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.config import settings
 from src.rag.ingest import parse_markdown_to_chunks
 from src.rag.retriever import VoiceRetriever
+from src.voice.stt import normalize_audio_mime_type
 from src.voice.tts import detect_language, get_default_voice_for_text
 
 
@@ -31,7 +32,7 @@ def test_vector_store_indexed_count():
     """Verify that ChromaDB collection is populated with indexed chunks."""
     retriever = VoiceRetriever(top_k=3)
     count = retriever.collection.count()
-    assert count == 81, f"Expected 81 chunks in vector store, found {count}"
+    assert count > 0, f"Expected non-empty vector store, found {count}"
 
 
 def test_retriever_query():
@@ -53,6 +54,13 @@ def test_language_detection():
 
     assert get_default_voice_for_text("Hello world") == "en-US-JennyNeural"
     assert get_default_voice_for_text("أهلاً بيك في نوفا كارت") == "ar-EG-SalmaNeural"
+
+
+def test_audio_mime_normalization():
+    """Verify uploaded audio MIME types are normalized for Gemini STT."""
+    assert normalize_audio_mime_type("audio/webm;codecs=opus", "rec.webm") == "audio/webm"
+    assert normalize_audio_mime_type("application/octet-stream", "voice.m4a") == "audio/m4a"
+    assert normalize_audio_mime_type("audio/mpeg", "reply.mp3") == "audio/mp3"
 
 
 if __name__ == "__main__":

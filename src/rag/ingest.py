@@ -1,7 +1,7 @@
 """Ingestion module for Voice RAG Copilot.
 
 Reads markdown knowledge base files, extracts sections with header hierarchy,
-generates embeddings via Gemini API (text-embedding-004), and stores them in ChromaDB.
+generates embeddings via Gemini Embedding API, and stores them in ChromaDB.
 """
 
 from dataclasses import dataclass
@@ -11,9 +11,9 @@ import time
 from typing import Any, Dict, List, Optional
 import chromadb
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
-from google import genai
 
 from src.config import settings
+from src.gemini_client import get_gemini_client
 
 
 @dataclass
@@ -38,10 +38,38 @@ class DocumentChunk:
         }
 
 
+def _build_chunk(
+    blocks: List[str],
+    file_stem: str,
+    filename: str,
+    doc_title: str,
+    sec_name: str,
+    sub_name: str,
+    chunk_index: int,
+) -> DocumentChunk:
+    """Build a DocumentChunk with hierarchical header breadcrumbs."""
+    block_text = "\n\n".join(blocks).strip()
+    header_context = f"[Document: {doc_title}]\n[Section: {sec_name}"
+    if sub_name:
+        header_context += f" > {sub_name}"
+    header_context += "]\n\n"
+
+    return DocumentChunk(
+        chunk_id=f"{file_stem}_chunk_{chunk_index}",
+        content=header_context + block_text,
+        source_file=filename,
+        doc_title=doc_title,
+        section=sec_name,
+        subsection=sub_name,
+        chunk_index=chunk_index,
+    )
+
+
 def parse_markdown_to_chunks(
-    file_path: Path, max_chunk_chars: int = 1200
+    file_path: Path, max_chunk_chars: Optional[int] = None
 ) -> List[DocumentChunk]:
     """Parse a markdown file into hierarchical section-based chunks."""
+    chunk_limit = max_chunk_chars or settings.max_chunk_chars
     text = file_path.read_text(encoding="utf-8")
     filename = file_path.name
     lines = text.splitlines()
@@ -108,25 +136,16 @@ def parse_markdown_to_chunks(
             if not p_str:
                 continue
 
-            if current_len + len(p_str) > max_chunk_chars and current_block:
-                block_text = "\n\n".join(current_block).strip()
-                header_context = f"[Document: {doc_title}]\n[Section: {sec_name}"
-                if sub_name:
-                    header_context += f" > {sub_name}"
-                header_context += "]\n\n"
-
-                full_chunk_text = header_context + block_text
-                chunk_id = f"{file_path.stem}_chunk_{chunk_counter}"
-
+            if current_len + len(p_str) > chunk_limit and current_block:
                 chunks.append(
-                    DocumentChunk(
-                        chunk_id=chunk_id,
-                        content=full_chunk_text,
-                        source_file=filename,
-                        doc_title=doc_title,
-                        section=sec_name,
-                        subsection=sub_name,
-                        chunk_index=chunk_counter,
+                    _build_chunk(
+                        current_block,
+                        file_path.stem,
+                        filename,
+                        doc_title,
+                        sec_name,
+                        sub_name,
+                        chunk_counter,
                     )
                 )
                 chunk_counter += 1
@@ -137,24 +156,15 @@ def parse_markdown_to_chunks(
                 current_len += len(p_str)
 
         if current_block:
-            block_text = "\n\n".join(current_block).strip()
-            header_context = f"[Document: {doc_title}]\n[Section: {sec_name}"
-            if sub_name:
-                header_context += f" > {sub_name}"
-            header_context += "]\n\n"
-
-            full_chunk_text = header_context + block_text
-            chunk_id = f"{file_path.stem}_chunk_{chunk_counter}"
-
             chunks.append(
-                DocumentChunk(
-                    chunk_id=chunk_id,
-                    content=full_chunk_text,
-                    source_file=filename,
-                    doc_title=doc_title,
-                    section=sec_name,
-                    subsection=sub_name,
-                    chunk_index=chunk_counter,
+                _build_chunk(
+                    current_block,
+                    file_path.stem,
+                    filename,
+                    doc_title,
+                    sec_name,
+                    sub_name,
+                    chunk_counter,
                 )
             )
             chunk_counter += 1
@@ -163,23 +173,18 @@ def parse_markdown_to_chunks(
 
 
 class GeminiEmbeddingFunction(EmbeddingFunction):
-    """Custom ChromaDB Embedding Function using Google Gemini text-embedding-004 API."""
+    """Custom ChromaDB Embedding Function using Google Gemini Embedding API."""
 
     def __init__(
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
     ):
-        self.api_key = api_key or settings.gemini_api_key or os.environ.get("GEMINI_API_KEY")
-        if not self.api_key or self.api_key == "your_gemini_api_key_here":
-            raise ValueError(
-                "GEMINI_API_KEY is missing or invalid. Please configure your key in .env or Streamlit secrets."
-            )
         target_model = model or settings.embedding_model
         if not target_model.startswith("models/"):
             target_model = f"models/{target_model}"
         self.model = target_model
-        self._client = genai.Client(api_key=self.api_key)
+        self._client = get_gemini_client(api_key)
 
     def __call__(self, input: Documents) -> Embeddings:
         embeddings: Embeddings = []
@@ -217,12 +222,11 @@ def ingest_knowledge_base(
     raw_dir: Optional[Path] = None,
     persist_dir: Optional[Path] = None,
     collection_name: Optional[str] = None,
-    **kwargs,
 ) -> int:
     """Ingests all markdown documents in raw_dir into ChromaDB using Gemini API."""
-    target_raw_dir = raw_dir or kwargs.get("target_raw_dir") or settings.raw_data_dir
-    target_persist_dir = persist_dir or kwargs.get("target_persist_dir") or settings.vector_store_dir
-    target_collection = collection_name or kwargs.get("target_collection") or settings.collection_name
+    target_raw_dir = raw_dir or settings.raw_data_dir
+    target_persist_dir = persist_dir or settings.vector_store_dir
+    target_collection = collection_name or settings.collection_name
 
     target_persist_dir.mkdir(parents=True, exist_ok=True)
 
@@ -254,7 +258,7 @@ def ingest_knowledge_base(
         return 0
 
     for md_file in md_files:
-        chunks = parse_markdown_to_chunks(md_file, max_chunk_chars=1200)
+        chunks = parse_markdown_to_chunks(md_file)
         print(f"  Processed {md_file.name}: {len(chunks)} chunks")
         all_chunks.extend(chunks)
 

@@ -7,10 +7,10 @@ native support for Arabic, English, and code-switching dialects.
 from pathlib import Path
 import time
 from typing import Any, Dict, Optional, Union
-from google import genai
 from google.genai import types
 
 from src.config import settings
+from src.gemini_client import generate_with_retry, get_gemini_client
 
 # Common audio extensions to MIME types
 MIME_MAP = {
@@ -30,6 +30,25 @@ STT_TRANSCRIPTION_PROMPT = (
 )
 
 
+def normalize_audio_mime_type(
+    mime_type: Optional[str],
+    filename: Optional[str] = None,
+) -> str:
+    """Normalize uploaded audio MIME type (strip codec params and infer from filename)."""
+    cleaned = (mime_type or "").split(";")[0].strip().lower()
+    if cleaned and cleaned != "application/octet-stream":
+        if cleaned == "audio/mpeg":
+            return "audio/mp3"
+        return cleaned
+
+    if filename:
+        ext = Path(filename).suffix.lower()
+        if ext in MIME_MAP:
+            return MIME_MAP[ext]
+
+    return "audio/wav"
+
+
 class GeminiAudioSTT:
     """Transcribes spoken audio using Gemini's native audio understanding API."""
 
@@ -38,15 +57,8 @@ class GeminiAudioSTT:
         api_key: Optional[str] = None,
         model_name: Optional[str] = None,
     ):
-        self.api_key = api_key or settings.gemini_api_key or os.environ.get("GEMINI_API_KEY")
         self.model_name = model_name or settings.gemini_model
-
-        if not self.api_key or self.api_key == "your_gemini_api_key_here":
-            raise ValueError(
-                "GEMINI_API_KEY is missing or invalid. Please configure your key in .env or Streamlit secrets."
-            )
-
-        self.client = genai.Client(api_key=self.api_key)
+        self.client = get_gemini_client(api_key)
 
     def transcribe(
         self,
@@ -68,11 +80,10 @@ class GeminiAudioSTT:
             if not audio_path.exists():
                 raise FileNotFoundError(f"Audio file not found: {audio_path}")
             audio_bytes = audio_path.read_bytes()
-            detected_mime = MIME_MAP.get(audio_path.suffix.lower(), "audio/wav")
-            target_mime = mime_type or detected_mime
+            target_mime = normalize_audio_mime_type(mime_type, filename=audio_path.name)
         elif isinstance(audio_source, bytes):
             audio_bytes = audio_source
-            target_mime = mime_type or "audio/wav"
+            target_mime = normalize_audio_mime_type(mime_type)
         else:
             raise TypeError("audio_source must be a file path (str/Path) or bytes")
 
@@ -83,33 +94,12 @@ class GeminiAudioSTT:
             mime_type=target_mime,
         )
 
-        models_to_try = [self.model_name]
-        if "gemini-3.8-flash" not in models_to_try:
-            models_to_try.append("gemini-3.8-flash")
-        if "gemini-3.5-flash-lite" not in models_to_try:
-            models_to_try.append("gemini-3.5-flash-lite")
-
-        response = None
-        last_error = None
-        for candidate_model in models_to_try:
-            for attempt in range(3):
-                try:
-                    response = self.client.models.generate_content(
-                        model=candidate_model,
-                        contents=[audio_part, STT_TRANSCRIPTION_PROMPT],
-                        config=types.GenerateContentConfig(
-                            temperature=0.0,
-                        ),
-                    )
-                    break
-                except Exception as exc:
-                    last_error = exc
-                    time.sleep(1.0 * (attempt + 1))
-            if response is not None:
-                break
-
-        if response is None:
-            raise last_error
+        response = generate_with_retry(
+            client=self.client,
+            contents=[audio_part, STT_TRANSCRIPTION_PROMPT],
+            model_name=self.model_name,
+            config=types.GenerateContentConfig(temperature=0.0),
+        )
 
         stt_ms = round((time.perf_counter() - t0) * 1000, 2)
         transcribed_text = (response.text or "").strip()

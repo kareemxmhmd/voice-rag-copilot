@@ -4,14 +4,13 @@ Combines the vector retriever and Gemini LLM to generate strictly grounded,
 conversational spoken-style answers with per-stage latency tracking.
 """
 
-from pathlib import Path
 import re
 import time
-from typing import Any, Dict, List, Optional
-from google import genai
+from typing import Any, Dict, Optional
 from google.genai import types
 
 from src.config import settings
+from src.gemini_client import generate_with_retry, get_gemini_client
 from src.rag.prompts import VOICE_SYSTEM_PROMPT, build_rag_prompt
 from src.rag.retriever import VoiceRetriever
 
@@ -45,14 +44,7 @@ class VoiceRAGGenerator:
     ):
         self.retriever = retriever or VoiceRetriever()
         self.model_name = model_name or settings.gemini_model
-        self.api_key = api_key or settings.gemini_api_key or os.environ.get("GEMINI_API_KEY")
-
-        if not self.api_key or self.api_key == "your_gemini_api_key_here":
-            raise ValueError(
-                "GEMINI_API_KEY is missing or invalid. Please configure your key in .env"
-            )
-
-        self.client = genai.Client(api_key=self.api_key)
+        self.client = get_gemini_client(api_key)
 
     def generate(
         self,
@@ -76,31 +68,12 @@ class VoiceRAGGenerator:
             temperature=0.2,
         )
 
-        response = None
-        models_to_try = [self.model_name]
-        if "gemini-3.8-flash" not in models_to_try:
-            models_to_try.append("gemini-3.8-flash")
-        if "gemini-3.5-flash-lite" not in models_to_try:
-            models_to_try.append("gemini-3.5-flash-lite")
-
-        last_error = None
-        for candidate_model in models_to_try:
-            for attempt in range(3):
-                try:
-                    response = self.client.models.generate_content(
-                        model=candidate_model,
-                        contents=prompt,
-                        config=gen_config,
-                    )
-                    break
-                except Exception as exc:
-                    last_error = exc
-                    time.sleep(1.0 * (attempt + 1))
-            if response is not None:
-                break
-
-        if response is None:
-            raise last_error
+        response = generate_with_retry(
+            client=self.client,
+            contents=prompt,
+            model_name=self.model_name,
+            config=gen_config,
+        )
 
         t_llm = time.perf_counter()
         llm_ms = round((t_llm - t_retrieval) * 1000, 2)

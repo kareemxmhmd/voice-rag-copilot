@@ -26,6 +26,22 @@ class VoiceRAGPipeline:
         self.generator = generator or VoiceRAGGenerator()
         self.tts = tts or EdgeTTS()
 
+    def _synthesize_reply(
+        self,
+        answer_text: str,
+        return_audio: bool,
+        voice: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Synthesize TTS audio if requested and text is non-empty."""
+        if not return_audio or not answer_text:
+            return {
+                "audio_bytes": None,
+                "tts_ms": 0.0,
+                "voice": None,
+                "format": None,
+            }
+        return self.tts.synthesize(answer_text, voice=voice)
+
     def process_text(
         self,
         query: str,
@@ -40,36 +56,23 @@ class VoiceRAGPipeline:
         rag_res = self.generator.generate(query, top_k=top_k)
 
         # 2. Text-to-Speech (TTS)
-        audio_bytes: Optional[bytes] = None
-        tts_ms = 0.0
-        used_voice = None
-        audio_format = None
-
-        if return_audio and rag_res["answer"]:
-            tts_res = self.tts.synthesize(rag_res["answer"], voice=voice)
-            audio_bytes = tts_res["audio_bytes"]
-            tts_ms = tts_res["tts_ms"]
-            used_voice = tts_res["voice"]
-            audio_format = tts_res["format"]
-
+        tts_res = self._synthesize_reply(rag_res["answer"], return_audio, voice=voice)
         total_ms = round((time.perf_counter() - t_start) * 1000, 2)
-
-        latencies = {
-            "stt_ms": 0.0,
-            "retrieval_ms": rag_res["retrieval_ms"],
-            "llm_ms": rag_res["llm_ms"],
-            "tts_ms": tts_ms,
-            "total_ms": total_ms,
-        }
 
         return {
             "query": query,
             "answer": rag_res["answer"],
-            "audio_bytes": audio_bytes,
-            "audio_format": audio_format,
-            "voice": used_voice,
+            "audio_bytes": tts_res["audio_bytes"],
+            "audio_format": tts_res["format"],
+            "voice": tts_res["voice"],
             "sources": rag_res["sources"],
-            "latencies": latencies,
+            "latencies": {
+                "stt_ms": 0.0,
+                "retrieval_ms": rag_res["retrieval_ms"],
+                "llm_ms": rag_res["llm_ms"],
+                "tts_ms": tts_res["tts_ms"],
+                "total_ms": total_ms,
+            },
             "chunks_count": rag_res["chunks_count"],
             "retrieved_chunks": rag_res["retrieved_chunks"],
         }
@@ -91,16 +94,15 @@ class VoiceRAGPipeline:
         stt_ms = stt_res["stt_ms"]
 
         if not user_query:
-            # Handle empty audio or unintelligible speech
             empty_msg = "Sorry, I could not hear any speech clearly. Please try again."
-            tts_res = self.tts.synthesize(empty_msg) if return_audio else {"audio_bytes": None, "tts_ms": 0.0, "voice": None, "format": None}
+            tts_res = self._synthesize_reply(empty_msg, return_audio, voice=voice)
             total_ms = round((time.perf_counter() - t_start) * 1000, 2)
             return {
                 "query": "",
                 "answer": empty_msg,
                 "audio_bytes": tts_res["audio_bytes"],
-                "audio_format": tts_res.get("format"),
-                "voice": tts_res.get("voice"),
+                "audio_format": tts_res["format"],
+                "voice": tts_res["voice"],
                 "sources": [],
                 "latencies": {
                     "stt_ms": stt_ms,
@@ -117,36 +119,23 @@ class VoiceRAGPipeline:
         rag_res = self.generator.generate(user_query, top_k=top_k)
 
         # 3. Text-to-Speech (TTS)
-        audio_bytes: Optional[bytes] = None
-        tts_ms = 0.0
-        used_voice = None
-        audio_format = None
-
-        if return_audio and rag_res["answer"]:
-            tts_res = self.tts.synthesize(rag_res["answer"], voice=voice)
-            audio_bytes = tts_res["audio_bytes"]
-            tts_ms = tts_res["tts_ms"]
-            used_voice = tts_res["voice"]
-            audio_format = tts_res["format"]
-
+        tts_res = self._synthesize_reply(rag_res["answer"], return_audio, voice=voice)
         total_ms = round((time.perf_counter() - t_start) * 1000, 2)
-
-        latencies = {
-            "stt_ms": stt_ms,
-            "retrieval_ms": rag_res["retrieval_ms"],
-            "llm_ms": rag_res["llm_ms"],
-            "tts_ms": tts_ms,
-            "total_ms": total_ms,
-        }
 
         return {
             "query": user_query,
             "answer": rag_res["answer"],
-            "audio_bytes": audio_bytes,
-            "audio_format": audio_format,
-            "voice": used_voice,
+            "audio_bytes": tts_res["audio_bytes"],
+            "audio_format": tts_res["format"],
+            "voice": tts_res["voice"],
             "sources": rag_res["sources"],
-            "latencies": latencies,
+            "latencies": {
+                "stt_ms": stt_ms,
+                "retrieval_ms": rag_res["retrieval_ms"],
+                "llm_ms": rag_res["llm_ms"],
+                "tts_ms": tts_res["tts_ms"],
+                "total_ms": total_ms,
+            },
             "chunks_count": rag_res["chunks_count"],
             "retrieved_chunks": rag_res["retrieved_chunks"],
         }

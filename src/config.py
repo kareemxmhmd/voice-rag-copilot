@@ -37,12 +37,10 @@ class Settings(BaseSettings):
 
     # Vector Store & Retrieval Settings
     collection_name: str = Field(default="ecommerce_knowledge_base", alias="COLLECTION_NAME")
-    chunk_size: int = Field(default=500, alias="CHUNK_SIZE")
-    chunk_overlap: int = Field(default=50, alias="CHUNK_OVERLAP")
+    max_chunk_chars: int = Field(default=1200, alias="MAX_CHUNK_CHARS")
     top_k: int = Field(default=3, alias="TOP_K")
 
     # Voice / Audio Settings
-    whisper_model: str = Field(default="base", alias="WHISPER_MODEL")
     tts_voice: str = Field(default="en-US-JennyNeural", alias="TTS_VOICE")
     tts_rate: str = Field(default="+0%", alias="TTS_RATE")
 
@@ -65,3 +63,13 @@ class Settings(BaseSettings):
 # Global singleton instance
 settings = Settings()
 settings.ensure_directories()
+
+
+def resolve_gemini_api_key(api_key: Optional[str] = None) -> str:
+    """Resolve Gemini API key from argument, settings, or runtime environment."""
+    resolved = api_key or settings.gemini_api_key or os.environ.get("GEMINI_API_KEY")
+    if not resolved or resolved == "your_gemini_api_key_here":
+        raise ValueError(
+            "GEMINI_API_KEY is missing or invalid. Please configure your key in .env or environment."
+        )
+    return resolved

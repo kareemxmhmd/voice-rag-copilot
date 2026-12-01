@@ -33,22 +33,14 @@ class VoiceRetriever:
                 name=self.collection_name,
                 embedding_function=self.embedding_fn,
             )
+            needs_ingest = self.collection.count() == 0
         except Exception:
-            # Collection not found (e.g. initial run on fresh cloud deployment)
-            from src.rag.ingest import ingest_knowledge_base
-            ingest_knowledge_base(
-                raw_dir=settings.raw_data_dir,
-                persist_dir=self.persist_dir,
-                collection_name=self.collection_name,
-            )
-            self.collection = self.client.get_collection(
-                name=self.collection_name,
-                embedding_function=self.embedding_fn,
-            )
+            needs_ingest = True
 
-        # If collection exists but is empty, populate it automatically
-        if self.collection.count() == 0:
+        if needs_ingest:
+            # Populate automatically on initial run or empty vector store
             from src.rag.ingest import ingest_knowledge_base
+
             ingest_knowledge_base(
                 raw_dir=settings.raw_data_dir,
                 persist_dir=self.persist_dir,
