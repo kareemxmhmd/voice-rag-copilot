@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     embedding_model: str = Field(default="gemini-embedding-001", alias="EMBEDDING_MODEL")
 
     # Vector Store & Retrieval Settings
-    collection_name: str = Field(default="ecommerce_knowledge_base", alias="COLLECTION_NAME")
+    collection_name: str = Field(default="consumer_rights_knowledge_base", alias="COLLECTION_NAME")
     max_chunk_chars: int = Field(default=1200, alias="MAX_CHUNK_CHARS")
     top_k: int = Field(default=3, alias="TOP_K")
 

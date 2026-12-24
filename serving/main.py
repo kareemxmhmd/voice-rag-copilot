@@ -31,8 +31,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="NovaCart Voice RAG Copilot API",
-    description="Simple Voice-In / Voice-Out RAG API connected to company knowledge base.",
+    title="UK Consumer Rights Voice Assistant API",
+    description="Voice-In / Voice-Out RAG API grounded in official UK consumer-rights guidance (GOV.UK, OGL v3.0).",
     version="0.1.0",
     lifespan=lifespan,
 )
@@ -51,7 +51,7 @@ app.add_middleware(
 async def root():
     """API overview and available endpoints."""
     return {
-        "message": "NovaCart Voice RAG Copilot API",
+        "message": "UK Consumer Rights Voice Assistant API",
         "docs_url": "/docs",
         "health_url": "/health",
         "voice_endpoint": "/ask-voice",
@@ -66,7 +66,7 @@ async def health_check():
         vector_count = await run_in_threadpool(pipeline.generator.retriever.collection.count)
         return HealthResponse(
             status="ok",
-            app_name="NovaCart Voice RAG Copilot",
+            app_name="UK Consumer Rights Voice Assistant",
             version="0.1.0",
             environment=settings.app_env,
             collection_name=settings.collection_name,
@@ -75,7 +75,7 @@ async def health_check():
     except Exception as exc:
         return HealthResponse(
             status=f"degraded: {exc}",
-            app_name="NovaCart Voice RAG Copilot",
+            app_name="UK Consumer Rights Voice Assistant",
             version="0.1.0",
             environment=settings.app_env,
             collection_name=settings.collection_name,

@@ -1,7 +1,8 @@
 """Text-to-Speech (TTS) module using edge-tts.
 
-Synthesizes voice-ready text into human-like audio using Microsoft Azure Neural voices
-with language detection (Egyptian Arabic and English) and low latency in-memory streaming.
+Synthesizes voice-ready English text into human-like audio using Microsoft Azure Neural
+voices with low-latency in-memory streaming. An Arabic voice is available as an optional
+override, but the assistant's knowledge base and prompts are English-only.
 """
 
 import asyncio
