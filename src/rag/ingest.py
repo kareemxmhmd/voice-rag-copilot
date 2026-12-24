@@ -1,4 +1,7 @@
 import re
+import chromadb
+from sentence_transformers import SentenceTransformer
+
 from src.config import KB_DIR
 
 
@@ -6,6 +9,7 @@ def get_role(file_name, heading):
      if "churn" in file_name or heading.startswith("Internal"):
           return "internal_ops"
      return "customer"
+
 
 def load_chunks():
      chunks = []
@@ -31,8 +35,26 @@ def load_chunks():
      return chunks
 
 
-if __name__ == "__main__":
+def build_index():
     chunks = load_chunks()
-    print("Total chunks:", len(chunks))
-    for c in chunks:
-        print(c["role"], "|", c["source"], "|", c["text"].splitlines()[0])
+    texts = [c["text"] for c in chunks]
+
+    model = SentenceTransformer("BAAI/bge-small-en-v1.5")
+    embeddings = model.encode(texts, normalize_embeddings=True)
+
+    client = chromadb.PersistentClient(path="chroma_db")
+    client.get_or_create_collection("novacart")
+    client.delete_collection("novacart")
+    collection = client.create_collection("novacart", metadata={"hnsw:space": "cosine"})
+
+    collection.add(
+         ids=[f"chunk-{i}" for i in range(len(chunks))],
+         embeddings=embeddings.tolist(),
+         documents=texts,
+         metadatas=[{"source": c["source"], "role": c["role"]} for c in chunks],
+    )
+    print("Stored chunks:", collection.count())
+
+
+if __name__ == "__main__":
+    build_index()
