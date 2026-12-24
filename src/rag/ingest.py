@@ -1,8 +1,5 @@
 import re
-from pathlib import Path
-from src.config import data_dir
-
-KB_DIR = Path("data/kb")
+from src.config import KB_DIR
 
 
 def get_role(file_name, heading):
@@ -12,7 +9,7 @@ def get_role(file_name, heading):
 
 def load_chunks():
      chunks = []
-     for path in sorted(data_dir.glob("*.md")):
+     for path in sorted(KB_DIR.glob("*.md")):
           text = path.read_text(encoding="utf-8")
           title = text.splitlines()[0].lstrip("# ")
           parts = re.split(r"(?m)^(?=##)", text)
