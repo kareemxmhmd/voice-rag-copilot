@@ -12,7 +12,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
-from src.api.schemas import HealthResponse, VoiceQueryResponse
+from serving.schemas import HealthResponse, VoiceQueryResponse
 from src.config import settings
 from src.pipeline import get_pipeline
 from src.voice.stt import normalize_audio_mime_type
