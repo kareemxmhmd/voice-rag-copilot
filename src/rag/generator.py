@@ -11,8 +11,12 @@ MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 INSTRUCTIONS = """You are NovaCart's voice assistant.
-Answer only from the context.
-If the answer is not there, say exactly: I don't have that information.
+Use only facts from the context. Do not invent policies or numbers.
+You may apply those facts to the customer's case, for example by
+comparing amounts, and then answer yes or no with the reason.
+"Pounds" means Egyptian pounds (EGP).
+If the context has no relevant fact, say exactly:
+I don't have that information.
 Use 1-3 short sentences in plain spoken English."""
 
 
