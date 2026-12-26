@@ -9,7 +9,18 @@ load_dotenv()
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 genai_client = genai.Client()
 client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-collection = client.get_collection("novacart")
+
+
+def _get_collection():
+    try:
+        return client.get_collection("novacart")
+    except Exception:
+        from src.rag.ingest import build_index
+        build_index()
+        return client.get_collection("novacart")
+
+
+collection = _get_collection()
 
 
 def retrieve(question, role="customer", k=3):
