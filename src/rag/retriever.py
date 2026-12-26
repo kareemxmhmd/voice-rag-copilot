@@ -3,10 +3,12 @@ import chromadb
 from dotenv import load_dotenv
 from google import genai
 
+from src.config import CHROMA_DIR
+
 load_dotenv()
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 genai_client = genai.Client()
-client = chromadb.PersistentClient(path="chroma_db")
+client = chromadb.PersistentClient(path=str(CHROMA_DIR))
 collection = client.get_collection("novacart")
 
 
