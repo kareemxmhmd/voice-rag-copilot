@@ -1,3 +1,4 @@
+
 import os
 import sys
 import tempfile
@@ -18,10 +19,9 @@ except Exception:
     pass
 
 if not os.environ.get("GEMINI_API_KEY"):
-    st.error("Missing `GEMINI_API_KEY`. Add it in `.env` (local) or Streamlit Cloud **Settings → Secrets**.")
+    st.error("Missing `GEMINI_API_KEY`. Add it in Streamlit Cloud → Settings → Secrets.")
     st.stop()
 
-from src.rag.generator import answer
 from src.voice.stt import transcribe
 from src.voice.tts import speak
 
@@ -35,19 +35,33 @@ if recording:
     with tempfile.TemporaryDirectory() as folder:
         question_path = Path(folder) / "question.wav"
         answer_path = Path(folder) / "answer.wav"
+
         question_path.write_bytes(recording.getvalue())
 
         with st.spinner("Thinking..."):
             try:
                 question = transcribe(question_path)
+
                 if not question or not question.strip():
                     st.warning("Could not hear a question. Please try recording again.")
                     st.stop()
 
+                st.write("You:", question)
+
+                from src.rag.generator import answer
+
                 reply = answer(question, role)
+
+                st.write("Assistant:", reply)
+
                 speak(reply, answer_path)
+
             except Exception as exc:
+                print("Error:", type(exc).__name__, str(exc))
                 st.error(f"Something went wrong: {exc}")
                 st.stop()
 
-        st.audio(answer_path.read_bytes(), format="audio/wav", autoplay=True)
+        if answer_path.exists():
+            st.audio(answer_path.read_bytes(), format="audio/wav", autoplay=True)
+        else:
+            st.error("Could not generate audio response.")
