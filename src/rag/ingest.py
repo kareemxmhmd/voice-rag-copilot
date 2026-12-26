@@ -4,7 +4,7 @@ import chromadb
 from dotenv import load_dotenv
 from google import genai
 
-from src.config import KB_DIR
+from src.config import CHROMA_DIR, KB_DIR
 
 load_dotenv()
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
@@ -51,7 +51,7 @@ def build_index():
     )
     embeddings = [e.values for e in result.embeddings]
 
-    client = chromadb.PersistentClient(path="chroma_db")
+    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
     client.get_or_create_collection("novacart")
     client.delete_collection("novacart")
     collection = client.create_collection("novacart", metadata={"hnsw:space": "cosine"})
