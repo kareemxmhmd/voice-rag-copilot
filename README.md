@@ -1,5 +1,7 @@
 # NovaCart Voice-First RAG Copilot
 
+**Live Demo:** https://voice-rag-copilot-d7.streamlit.app
+
 A voice-first Retrieval-Augmented Generation (RAG) assistant for **NovaCart**, a fictional e-commerce platform. All knowledge base documents and evaluation data are synthetic.
 
 Users speak a question, the system transcribes it, retrieves **role-filtered** knowledge base chunks from ChromaDB, generates a concise grounded answer with Gemini, and plays the response back as speech.
