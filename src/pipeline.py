@@ -1,153 +1,38 @@
-"""Full Voice RAG Pipeline Orchestrator.
+import sys
+import tempfile
 
-Coordinates Audio Input -> STT -> RAG Retrieval -> LLM Generation -> TTS Audio Output
-with latency breakdown and structured observability.
-"""
+from src.rag.generator import answer
+from src.voice.stt import transcribe
+from src.voice.tts import speak
 
-from pathlib import Path
-import time
-from typing import Any, Dict, List, Optional, Union
-
-from src.rag.generator import VoiceRAGGenerator
-from src.voice.stt import GeminiAudioSTT
-from src.voice.tts import EdgeTTS
+VALID_ROLES = {"customer", "internal_ops"}
 
 
-class VoiceRAGPipeline:
-    """End-to-End Orchestrator for Voice RAG Copilot."""
+def run(audio_path, role="customer", output_path=None):
+    if role not in VALID_ROLES:
+        raise ValueError(f"Invalid role '{role}'. Expected one of {sorted(VALID_ROLES)}.")
 
-    def __init__(
-        self,
-        stt: Optional[GeminiAudioSTT] = None,
-        generator: Optional[VoiceRAGGenerator] = None,
-        tts: Optional[EdgeTTS] = None,
-    ):
-        self.stt = stt or GeminiAudioSTT()
-        self.generator = generator or VoiceRAGGenerator()
-        self.tts = tts or EdgeTTS()
+    question = transcribe(audio_path)
+    print("You said:", question)
 
-    def _synthesize_reply(
-        self,
-        answer_text: str,
-        return_audio: bool,
-        voice: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Synthesize TTS audio if requested and text is non-empty."""
-        if not return_audio or not answer_text:
-            return {
-                "audio_bytes": None,
-                "tts_ms": 0.0,
-                "voice": None,
-                "format": None,
-            }
-        return self.tts.synthesize(answer_text, voice=voice)
+    reply = answer(question, role)
+    print("Answer:  ", reply)
 
-    def process_text(
-        self,
-        query: str,
-        return_audio: bool = True,
-        top_k: Optional[int] = None,
-        voice: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Process a text query through RAG and generate optional audio reply."""
-        t_start = time.perf_counter()
+    if output_path is None:
+        tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        output_path = tmp.name
+        tmp.close()
 
-        # 1. RAG Core (Retrieval + LLM Generation)
-        rag_res = self.generator.generate(query, top_k=top_k)
-
-        # 2. Text-to-Speech (TTS)
-        tts_res = self._synthesize_reply(rag_res["answer"], return_audio, voice=voice)
-        total_ms = round((time.perf_counter() - t_start) * 1000, 2)
-
-        return {
-            "query": query,
-            "answer": rag_res["answer"],
-            "audio_bytes": tts_res["audio_bytes"],
-            "audio_format": tts_res["format"],
-            "voice": tts_res["voice"],
-            "sources": rag_res["sources"],
-            "latencies": {
-                "stt_ms": 0.0,
-                "retrieval_ms": rag_res["retrieval_ms"],
-                "llm_ms": rag_res["llm_ms"],
-                "tts_ms": tts_res["tts_ms"],
-                "total_ms": total_ms,
-            },
-            "chunks_count": rag_res["chunks_count"],
-            "retrieved_chunks": rag_res["retrieved_chunks"],
-        }
-
-    def process_voice(
-        self,
-        audio_input: Union[str, Path, bytes],
-        mime_type: Optional[str] = None,
-        return_audio: bool = True,
-        top_k: Optional[int] = None,
-        voice: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Process a voice audio input through full STT -> RAG -> TTS pipeline."""
-        t_start = time.perf_counter()
-
-        # 1. Speech-to-Text (STT)
-        stt_res = self.stt.transcribe(audio_input, mime_type=mime_type)
-        user_query = stt_res["text"]
-        stt_ms = stt_res["stt_ms"]
-
-        if not user_query:
-            empty_msg = "Sorry, I could not hear any speech clearly. Please try again."
-            tts_res = self._synthesize_reply(empty_msg, return_audio, voice=voice)
-            total_ms = round((time.perf_counter() - t_start) * 1000, 2)
-            return {
-                "query": "",
-                "answer": empty_msg,
-                "audio_bytes": tts_res["audio_bytes"],
-                "audio_format": tts_res["format"],
-                "voice": tts_res["voice"],
-                "sources": [],
-                "latencies": {
-                    "stt_ms": stt_ms,
-                    "retrieval_ms": 0.0,
-                    "llm_ms": 0.0,
-                    "tts_ms": tts_res["tts_ms"],
-                    "total_ms": total_ms,
-                },
-                "chunks_count": 0,
-                "retrieved_chunks": [],
-            }
-
-        # 2. RAG Core (Retrieval + LLM Generation)
-        rag_res = self.generator.generate(user_query, top_k=top_k)
-
-        # 3. Text-to-Speech (TTS)
-        tts_res = self._synthesize_reply(rag_res["answer"], return_audio, voice=voice)
-        total_ms = round((time.perf_counter() - t_start) * 1000, 2)
-
-        return {
-            "query": user_query,
-            "answer": rag_res["answer"],
-            "audio_bytes": tts_res["audio_bytes"],
-            "audio_format": tts_res["format"],
-            "voice": tts_res["voice"],
-            "sources": rag_res["sources"],
-            "latencies": {
-                "stt_ms": stt_ms,
-                "retrieval_ms": rag_res["retrieval_ms"],
-                "llm_ms": rag_res["llm_ms"],
-                "tts_ms": tts_res["tts_ms"],
-                "total_ms": total_ms,
-            },
-            "chunks_count": rag_res["chunks_count"],
-            "retrieved_chunks": rag_res["retrieved_chunks"],
-        }
+    speak(reply, output_path=output_path)
+    return {
+        "question": question,
+        "answer": reply,
+        "audio_path": output_path,
+    }
 
 
-# Global pipeline singleton helper
-_pipeline_instance: Optional[VoiceRAGPipeline] = None
-
-
-def get_pipeline() -> VoiceRAGPipeline:
-    """Returns a shared global VoiceRAGPipeline instance."""
-    global _pipeline_instance
-    if _pipeline_instance is None:
-        _pipeline_instance = VoiceRAGPipeline()
-    return _pipeline_instance
+if __name__ == "__main__":
+    audio_path = sys.argv[1] if len(sys.argv) > 1 else "question.wav"
+    role = sys.argv[2] if len(sys.argv) > 2 else "customer"
+    result = run(audio_path, role=role)
+    print("Audio:   ", result["audio_path"])
