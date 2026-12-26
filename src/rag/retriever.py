@@ -1,18 +1,26 @@
+import os
 import chromadb
-from sentence_transformers import SentenceTransformer
+from dotenv import load_dotenv
+from google import genai
 
-model = SentenceTransformer("BAAI/bge-small-en-v1.5")
+load_dotenv()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
+genai_client = genai.Client()
 client = chromadb.PersistentClient(path="chroma_db")
 collection = client.get_collection("novacart")
 
 
 def retrieve(question, role="customer", k=3):
-    embedding = model.encode([question], normalize_embeddings=True)
+    response = genai_client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=[question],
+    )
+    embedding = response.embeddings[0].values
 
     where = None if role == "internal_ops" else {"role": "customer"}
 
     result = collection.query(
-        query_embeddings=embedding.tolist(),
+        query_embeddings=[embedding],
         n_results=k,
         where=where,
     )
