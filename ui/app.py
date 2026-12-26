@@ -17,6 +17,10 @@ try:
 except Exception:
     pass
 
+if not os.environ.get("GEMINI_API_KEY"):
+    st.error("Missing `GEMINI_API_KEY`. Add it in `.env` (local) or Streamlit Cloud **Settings → Secrets**.")
+    st.stop()
+
 from src.rag.generator import answer
 from src.voice.stt import transcribe
 from src.voice.tts import speak
@@ -34,10 +38,16 @@ if recording:
         question_path.write_bytes(recording.getvalue())
 
         with st.spinner("Thinking..."):
-            question = transcribe(question_path)
+            try:
+                question = transcribe(question_path)
+                if not question or not question.strip():
+                    st.warning("Could not hear a question. Please try recording again.")
+                    st.stop()
 
-            reply = answer(question, role)
-
-            speak(reply, answer_path)
+                reply = answer(question, role)
+                speak(reply, answer_path)
+            except Exception as exc:
+                st.error(f"Something went wrong: {exc}")
+                st.stop()
 
         st.audio(answer_path.read_bytes(), format="audio/wav", autoplay=True)
