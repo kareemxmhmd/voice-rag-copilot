@@ -50,7 +50,7 @@ Language: English only.
 - [x] Answer generation
 - [x] Evaluation
 - [x] Speech-to-text and text-to-speech
-- [ ] Interface and README
+- [x] Interface and README
  
 ## Rules
 - Filter by role inside retrieval, never only in the prompt.
