@@ -46,13 +46,9 @@ if recording:
                     st.warning("Could not hear a question. Please try recording again.")
                     st.stop()
 
-                st.write("You:", question)
-
                 from src.rag.generator import answer
 
                 reply = answer(question, role)
-
-                st.write("Assistant:", reply)
 
                 speak(reply, answer_path)
 
