@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NovaCart Help</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:480px;padding:48px 20px;font:16px/1.6 system-ui,sans-serif;text-align:center}
+h1{font-size:24px;margin:0 0 32px}
+#chat{text-align:left;margin-bottom:24px}
+.msg{margin:0 0 16px}
+.msg.me{opacity:.6}
+audio{display:block;width:100%;margin-top:8px}
+#mic{display:inline-flex;align-items:center;gap:10px;min-width:180px;justify-content:center;padding:14px 28px;border:0;border-radius:999px;background:#2563eb;color:#fff;font:600 16px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 14px #2563eb55;transition:background .2s,transform .1s}
+#mic svg{width:20px;height:20px;fill:currentColor}
+#mic:hover:enabled{background:#021548}
+#mic:active:enabled{transform:scale(.97)}
+#mic:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+#mic.on,#mic.on:hover{background:#dc2626;box-shadow:0 4px 14px #dc262655}
+#mic:disabled{opacity:.6;cursor:wait}
+</style>
+</head>
+<body>
+<main>
+  <h1>NovaCart Help</h1>
+  <section id="chat" aria-live="polite"></section>
+  <footer>
+    <button id="mic" aria-label="Start recording">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4zm7-4h-2a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg>
+      <span id="label">Speak</span>
+    </button>
+    <p id="status">Tap to speak</p>
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let recorder, chunks;
+
+function setState(text, recording = false, busy = false) {
+  $("status").textContent = text;
+  $("mic").classList.toggle("on", recording);
+  $("mic").disabled = busy;
+  $("label").textContent = busy ? "Working…" : recording ? "Stop" : "Speak";
+  $("mic").setAttribute("aria-label", recording ? "Stop recording" : "Start recording");
+}
+
+function addMessage(text, mine) {
+  const div = document.createElement("div");
+  div.className = mine ? "msg me" : "msg";
+  div.textContent = text;
+  $("chat").append(div);
+  return div;
+}
+
+$("mic").onclick = async () => {
+  if (recorder?.state === "recording") return recorder.stop();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); send(); };
+    recorder.start();
+    setState("Listening. Tap to stop.", true);
+  } catch {
+    setState("Microphone blocked. Allow it in your browser, then tap again.");
+  }
+};
+
+async function send() {
+  setState("Finding your answer…", false, true);
+  try {
+    const wav = await toWav(new Blob(chunks));
+    const res = await fetch("/api/ask", { method: "POST", body: wav });
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    addMessage(data.question, true);
+    const bubble = addMessage(data.answer, false);
+    const player = new Audio("data:audio/wav;base64," + data.audio);
+    player.controls = true;
+    bubble.append(player);
+      player.play().catch(() => {});
+    setState("Tap to speak");
+  } catch {
+    setState("Couldn't get an answer. Tap to try again.");
+  }
+}
+
+async function toWav(blob) {
+  const ctx = new AudioContext({ sampleRate: 16000 });
+  const audio = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const samples = audio.getChannelData(0);
+  ctx.close();
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (pos, s) => [...s].forEach((c, i) => view.setUint8(pos + i, c.charCodeAt(0)));
+  text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, "WAVEfmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true); view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, "data"); view.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) =>
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+  return new Blob([view], { type: "audio/wav" });
+}
+</script>
+</body>
+</html>
