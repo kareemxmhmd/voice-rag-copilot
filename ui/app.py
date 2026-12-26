@@ -1,7 +1,15 @@
+import os
 import tempfile
 from pathlib import Path
 
 import streamlit as st
+
+try:
+    for key in ("GEMINI_API_KEY", "GEMINI_MODEL", "EMBEDDING_MODEL"):
+        if key in st.secrets and key not in os.environ:
+            os.environ[key] = str(st.secrets[key])
+except Exception:
+    pass
 
 from src.rag.generator import answer
 from src.voice.stt import transcribe
