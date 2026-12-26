@@ -1,8 +1,13 @@
+import os
 import re
 import chromadb
-from sentence_transformers import SentenceTransformer
+from dotenv import load_dotenv
+from google import genai
 
 from src.config import KB_DIR
+
+load_dotenv()
+EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
 
 
 def get_role(file_name, heading):
@@ -39,8 +44,12 @@ def build_index():
     chunks = load_chunks()
     texts = [c["text"] for c in chunks]
 
-    model = SentenceTransformer("BAAI/bge-small-en-v1.5")
-    embeddings = model.encode(texts, normalize_embeddings=True)
+    genai_client = genai.Client()
+    result = genai_client.models.embed_content(
+        model=EMBEDDING_MODEL,
+        contents=texts,
+    )
+    embeddings = [e.values for e in result.embeddings]
 
     client = chromadb.PersistentClient(path="chroma_db")
     client.get_or_create_collection("novacart")
@@ -49,7 +58,7 @@ def build_index():
 
     collection.add(
          ids=[f"chunk-{i}" for i in range(len(chunks))],
-         embeddings=embeddings.tolist(),
+         embeddings=embeddings,
          documents=texts,
          metadatas=[{"source": c["source"], "role": c["role"]} for c in chunks],
     )
