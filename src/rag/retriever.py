@@ -20,10 +20,10 @@ client = chromadb.PersistentClient(path=str(CHROMA_DIR))
 def _get_collection():
     try:
         return client.get_collection("novacart")
-    except Exception as exc:
-        raise RuntimeError(
-            "NovaCart index not found. Run ingest.py first."
-        ) from exc
+    except Exception:
+        from src.rag.ingest import build_index
+        build_index()
+        return client.get_collection("novacart")
 
 
 def retrieve(question, role="customer", k=3):
