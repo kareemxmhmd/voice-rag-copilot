@@ -7,6 +7,8 @@ venv/
 
 # Data
 data/*
+!data/kb/
+!data/kb/**
 
 # Vector Store & Local Database
 vector_store/
